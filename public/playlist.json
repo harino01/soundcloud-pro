@@ -1,0 +1,86 @@
+{
+  "playlists": [
+    {
+      "id": "sc-picks",
+      "title": "SoundCloud Picks",
+      "sourceUrl": "https://soundcloud.com/discover"
+    },
+    {
+      "id": "chill-mix",
+      "title": "Chill Mix",
+      "sourceUrl": "https://soundcloud.com/discover/chill"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "t1",
+      "title": "Helix Song 1 (Demo)",
+      "artist": "T. Schürger",
+      "coverUrl": "https://picsum.photos/seed/helix1/256/256",
+      "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
+      "duration": 372,
+      "tags": ["electronic", "upbeat"],
+      "playlistIds": ["sc-picks"]
+    },
+    {
+      "id": "t2",
+      "title": "Helix Song 2 (Demo)",
+      "artist": "T. Schürger",
+      "coverUrl": "https://picsum.photos/seed/helix2/256/256",
+      "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
+      "duration": 425,
+      "tags": ["electronic", "night"],
+      "playlistIds": ["sc-picks"]
+    },
+    {
+      "id": "t3",
+      "title": "Helix Song 3 (Demo)",
+      "artist": "T. Schürger",
+      "coverUrl": "https://picsum.photos/seed/helix3/256/256",
+      "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
+      "duration": 344,
+      "tags": ["chill", "ambient"],
+      "playlistIds": ["sc-picks", "chill-mix"]
+    },
+    {
+      "id": "t4",
+      "title": "Helix Song 4 (Demo)",
+      "artist": "T. Schürger",
+      "coverUrl": "https://picsum.photos/seed/helix4/256/256",
+      "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
+      "duration": 332,
+      "tags": ["chill", "morning"],
+      "playlistIds": ["chill-mix"]
+    },
+    {
+      "id": "t5",
+      "title": "Helix Song 5 (Demo)",
+      "artist": "T. Schürger",
+      "coverUrl": "https://picsum.photos/seed/helix5/256/256",
+      "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3",
+      "duration": 458,
+      "tags": ["electronic", "ambient"],
+      "playlistIds": ["sc-picks", "chill-mix"]
+    },
+    {
+      "id": "t6",
+      "title": "Helix Song 6 (Demo)",
+      "artist": "T. Schürger",
+      "coverUrl": "https://picsum.photos/seed/helix6/256/256",
+      "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3",
+      "duration": 313,
+      "tags": ["night", "drive"],
+      "playlistIds": ["chill-mix"]
+    },
+    {
+      "id": "t7",
+      "title": "Helix Song 7 (Demo)",
+      "artist": "T. Schürger",
+      "coverUrl": "https://picsum.photos/seed/helix7/256/256",
+      "audioUrl": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-7.mp3",
+      "duration": 323,
+      "tags": ["upbeat", "morning"],
+      "playlistIds": ["sc-picks"]
+    }
+  ]
+}

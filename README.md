@@ -74,16 +74,15 @@ node -e "console.log(require('crypto').createHash('sha256').update('1234').diges
 
 - **Расписание:** ежедневно в 06:00 UTC + ручной запуск (Actions → «Sync catalog» → Run workflow).
 - **SoundCloud:** список публичных плейлистов берётся из секрета **`SC_PLAYLIST_URLS`** (ссылки через запятую или с новой строки). Через yt-dlp скрипт получает название плейлиста и метаданные треков (`id`, `title`, `artist`, `coverUrl`, `audioUrl`, `duration`, `tags`) и мёржит их в каталог без дублей: существующему треку дописывается только ID плейлиста в `playlistIds`, поля не затираются. ID треков — `sc-<soundcloudId>`, плейлистов — `scpl-<id>`, страница трека сохраняется в `sourceUrl`.
-- **Last.fm:** если задан секрет **`LASTFM_API_KEY`**, для каждого плейлиста берутся последние 2–3 трека, по `track.getSimilar` находятся похожие, ищутся на SoundCloud через `scsearch1:` и добавляются в массив **`recommendations`** с пометкой `source: "lastfm"` и `basedOn: {playlistId, playlistTitle, trackId, trackTitle, artist}` — без дублей и без пересечения с `tracks`.
+- **Рекомендации без API-ключей:** для каждого плейлиста берутся последние 2–3 трека, похожие треки ищутся напрямую на SoundCloud через yt-dlp (`scsearch3:<artist> <tag>`, `<artist> remix`) и добавляются в массив **`recommendations`** с пометкой `source: "soundcloud-search"` и `basedOn: {playlistId, playlistTitle, trackId, trackTitle, artist}` — без дублей, сам исходный трек и уже существующие в `tracks` отфильтровываются.
 - **Устойчивость:** ошибка по отдельному треку/плейлисту/запросу логируется и пропускается; скрипт всегда завершается с кодом 0 и сохраняет файл. В конце workflow сам коммитит и пушит обновлённый `playlist.json` в `main` (`[skip ci]` — без зацикливания).
 
-Настройка секретов: GitHub → Settings → Secrets and variables → Actions → New repository secret: `SC_PLAYLIST_URLS`, `LASTFM_API_KEY` (необязательно).
+Настройка секретов: GitHub → Settings → Secrets and variables → Actions → New repository secret: `SC_PLAYLIST_URLS` (других ключей не требуется).
 
 Локальный запуск (для проверки): нужен yt-dlp (`pip install -r scripts/requirements.txt` или автономный `yt-dlp.exe` — скрипт умеет оба варианта):
 
 ```powershell
 $env:SC_PLAYLIST_URLS = "https://soundcloud.com/.../sets/..."
-$env:LASTFM_API_KEY = "..."   # необязательно
 python scripts/sync.py
 ```
 
@@ -108,7 +107,7 @@ npm run preview   # локальный превью-хостинг сборки 
 .github/workflows/
   sync.yml             # cron 24ч + workflow_dispatch: sync.py -> commit+push playlist.json в main
 scripts/
-  sync.py              # SoundCloud (yt-dlp, библиотека или CLI) + Last.fm -> public/playlist.json
+  sync.py              # SoundCloud (yt-dlp, библиотека или CLI) + рекомендации поиском -> public/playlist.json
   requirements.txt     # yt-dlp
 public/
   playlist.json        # внешний каталог: плейлисты + общий список треков (+ recommendations)

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Автообновление каталога public/playlist.json из SoundCloud (+ рекомендации Last.fm).
+"""Автообновление каталога public/playlist.json из SoundCloud (+ бесплатные рекомендации).
 
 Источник правды запуска:
   - SC_PLAYLIST_URLS  — ссылки на публичные плейлисты SoundCloud (через запятую или с новой строки)
-  - LASTFM_API_KEY    — ключ Last.fm API (если пустой — шаг рекомендаций пропускается)
   - PLAYLIST_JSON     — путь к файлу каталога (по умолчанию public/playlist.json)
+Внешних API-ключей не требуется: рекомендации строятся бесплатным поиском SoundCloud через yt-dlp.
 
 Логика слияния (без дублирования треков):
   - Трек идентифицируется по id вида "sc-<soundcloudId>".
   - Если трек уже есть в tracks[] — добавляем только ID плейлиста в playlistIds,
     остальные поля не затираем.
-  - Рекомендации Last.fm лежат в отдельном массиве recommendations[] с пометкой
-    source="lastfm" и basedOn={playlistId, playlistTitle, trackId, trackTitle, artist}.
+  - Рекомендации (бесплатно, без API-ключей) лежат в отдельном массиве recommendations[]
+    с пометкой source="soundcloud-search" и basedOn={playlistId, playlistTitle, trackId, trackTitle, artist}.
 
-Устойчивость: любая ошибка по отдельному треку/плейлисту/Last.fm логируется и пропускается,
+Устойчивость: любая ошибка по отдельному треку/плейлисту/поиску рекомендации логируется и пропускается,
 скрипт продолжает работу и всё равно сохраняет файл.
 
 Примечание про SoundCloud в 2026: yt-dlp отдаёт только HLS-поток (aac, .m3u8, подписанный URL
@@ -30,8 +30,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -265,95 +263,116 @@ def merge_track(data: dict, entry: dict, playlist_id: str):
     return cand
 
 
-# ---------------- Last.fm ----------------
+# ---------------- Рекомендации без внешних API (SoundCloud search) ----------------
 
-def lastfm_similar(api_key: str, artist: str, title: str, limit: int = 5) -> list:
-    params = {
-        "method": "track.getSimilar",
-        "artist": artist,
-        "track": title,
-        "api_key": api_key,
-        "format": "json",
-        "limit": str(limit),
-    }
-    url = "https://ws.audioscrobbler.com/2.0/?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"User-Agent": "music-pwa-sync/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
-    if isinstance(payload, dict) and payload.get("error"):
+def normalize_key(value) -> str:
+    """Нормализует строку для сравнения дублей: lower-case, только буквы/цифры, один пробел."""
+    text = str(value or "").lower()
+    text = re.sub(r"[\W_]+", " ", text, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def track_key(artist, title) -> str:
+    return f"{normalize_key(artist)}|{normalize_key(title)}"
+
+
+def seed_queries(seed: dict) -> list:
+    """Бесплатные поисковые запросы похожих треков по сиду: <artist> <tag> и <artist> remix."""
+    artist = str(seed.get("artist") or "").strip()
+    if not artist:
         return []
-    tracks = (((payload.get("results") or {}).get("trackmatches") or {}).get("track")) or []
-    out = []
-    for t in tracks:
-        if not isinstance(t, dict):
-            continue
-        name = t.get("name")
-        art = t.get("artist")
-        if isinstance(art, dict):
-            art = art.get("name")
-        if name and art:
-            out.append({"name": str(name), "artist": str(art)})
+    tags = [str(t).strip() for t in (seed.get("tags") or []) if str(t).strip()]
+    queries: list = []
+
+    def add(query: str) -> None:
+        q = re.sub(r"\s+", " ", query).strip()
+        if q and q not in queries:
+            queries.append(q)
+
+    for tag in tags[:2]:
+        add(f"{artist} {tag}")
+    add(f"{artist} remix")
+    return queries[:3]
+
+
+def search_soundcloud_entries(yt: YtDlp, query: str, max_entries: int = 5) -> list:
+    """Ищет до max_entries треков на SoundCloud через yt-dlp (scsearch3:) и доизвлекает полные метаданные."""
+    info = yt.extract(f"scsearch3:{query}")
+    out: list = []
+    for entry in entries_of(info):
+        if len(out) >= max_entries:
+            break
+        full = ensure_full(yt, entry)
+        if full:
+            out.append(full)
     return out
 
 
-def search_soundcloud(yt: YtDlp, query: str):
-    info = yt.extract(f"scsearch1:{query}")
-    for entry in entries_of(info)[:1]:
-        return ensure_full(yt, entry)
-    return None
+def enrich_recommendations(data: dict, yt: YtDlp, processed: list) -> None:
+    """Для каждого плейлиста: последние 2–3 трека -> scsearch3:<artist> <tag>/remix -> recommendations[].
 
-
-def enrich_recommendations(data: dict, yt: YtDlp, processed: list, api_key: str) -> None:
-    """Для каждого плейлиста: последние 2–3 трека -> Last.fm similar -> поиск на SoundCloud -> recommendations[]."""
+    Фильтрует сам исходный трек, дубликаты и треки, уже присутствующие в tracks[] или recommendations[].
+    Формат записи совместим с CatalogTrack фронтенда + source/basedOn.
+    """
     rec_ids = {r.get("id") for r in data["recommendations"]}
     catalog_ids = {t.get("id") for t in data["tracks"]}
+    blocked_keys = {
+        track_key(t.get("artist"), t.get("title"))
+        for t in list(data["tracks"]) + list(data["recommendations"])
+        if normalize_key(t.get("title"))
+    }
 
     for playlist, tracks in processed:
         if not tracks:
             continue
         seeds = tracks[-3:]  # последние до 3 треков плейлиста
+        playlist_added = 0
         for seed in seeds:
-            try:
-                sims = lastfm_similar(api_key, str(seed.get("artist", "")), str(seed.get("title", "")))
-            except Exception as exc:
-                log(f"[sync] Last.fm пропуск «{seed.get('artist')} — {seed.get('title')}»: {exc}")
-                continue
-
-            added = 0
-            for sim in sims:
-                if added >= 2:  # не больше 2 рекомендаций с одного сида
+            if playlist_added >= 6:
+                break
+            seed_key = track_key(seed.get("artist"), seed.get("title"))
+            added_for_seed = 0
+            for query in seed_queries(seed):
+                if added_for_seed >= 2 or playlist_added >= 6:  # не больше 2 рекомендаций с одного сида
                     break
-                query = f"{sim['artist']} - {sim['name']}"
                 try:
-                    entry = search_soundcloud(yt, query)
+                    entries = search_soundcloud_entries(yt, query, max_entries=5)
                 except Exception as exc:
-                    log(f"[sync] поиск не удался ({query}): {exc}")
+                    log(f"[sync] поиск рекомендаций не удался ({query}): {exc}")
                     continue
-                if not entry:
-                    continue
-                try:
-                    cand, _is_hls = build_track(entry, playlist["id"])
-                except Exception as exc:
-                    log(f"[sync] пропуск рекомендации {query}: {exc}")
-                    continue
-                if not cand.get("audioUrl"):
-                    continue
-                if cand["id"] in catalog_ids or cand["id"] in rec_ids:
-                    continue  # без дублей: уже в каталоге или в рекомендациях
-                cand.pop("playlistIds", None)
-                cand["source"] = "lastfm"
-                cand["basedOn"] = {
-                    "playlistId": playlist["id"],
-                    "playlistTitle": playlist["title"],
-                    "trackId": seed.get("id"),
-                    "trackTitle": seed.get("title"),
-                    "artist": seed.get("artist"),
-                }
-                data["recommendations"].append(cand)
-                rec_ids.add(cand["id"])
-                added += 1
-                log(f"[sync] recommendation + {cand['id']} «{cand['title']}» (похоже на «{seed.get('title')}»)")
-                time.sleep(0.2)
+
+                for entry in entries:
+                    if added_for_seed >= 2 or playlist_added >= 6:
+                        break
+                    try:
+                        cand, _is_hls = build_track(entry, playlist["id"])
+                    except Exception as exc:
+                        log(f"[sync] пропуск рекомендации по запросу ({query}): {exc}")
+                        continue
+                    if not cand.get("audioUrl"):
+                        continue
+                    cand_key = track_key(cand.get("artist"), cand.get("title"))
+                    if cand["id"] == seed.get("id") or cand_key == seed_key:
+                        continue  # сам исходный трек не рекомендуем
+                    if cand["id"] in catalog_ids or cand["id"] in rec_ids or cand_key in blocked_keys:
+                        continue  # без дублей: уже в tracks, в recommendations или совпал artist+title
+
+                    cand["playlistIds"] = []
+                    cand["source"] = "soundcloud-search"
+                    cand["basedOn"] = {
+                        "playlistId": playlist["id"],
+                        "playlistTitle": playlist["title"],
+                        "trackId": seed.get("id"),
+                        "trackTitle": seed.get("title"),
+                        "artist": seed.get("artist"),
+                    }
+                    data["recommendations"].append(cand)
+                    rec_ids.add(cand["id"])
+                    blocked_keys.add(cand_key)
+                    added_for_seed += 1
+                    playlist_added += 1
+                    log(f"[sync] recommendation + {cand['id']} «{cand['title']}» (по запросу {query!r}, сид «{seed.get('title')}»)")
+                    time.sleep(0.2)
 
 
 # ---------------- main ----------------
@@ -390,14 +409,11 @@ def main() -> int:
         processed.append((playlist, pl_tracks))
         log(f"[sync] плейлист «{playlist['title']}» ({playlist['id']}): треков обработано {len(pl_tracks)}")
 
-    api_key = (os.environ.get("LASTFM_API_KEY") or "").strip()
-    if api_key and processed:
+    if processed:
         try:
-            enrich_recommendations(data, yt, processed, api_key)
+            enrich_recommendations(data, yt, processed)
         except Exception as exc:
-            log(f"[sync] WARNING: Last.fm шаг упал целиком (каталог всё равно сохранится): {exc}")
-    elif not api_key:
-        log("[sync] Last.fm пропущен: переменная LASTFM_API_KEY не задана")
+            log(f"[sync] WARNING: шаг рекомендаций упал целиком (каталог всё равно сохранится): {exc}")
 
     save_data(data)
     log(f"[sync] GOTOVO: плейлистов {len(data['playlists'])}, треков {len(data['tracks'])}, "

@@ -1,6 +1,6 @@
 name: Sync catalog
 
-# Автообновление public/playlist.json из SoundCloud (+ рекомендации Last.fm):
+# Автообновление public/playlist.json из SoundCloud (+ бесплатные рекомендации через поиск SoundCloud):
 # - по расписанию раз в 24 часа (06:00 UTC)
 # - вручную: вкладка Actions -> Sync catalog -> Run workflow
 on:
@@ -31,10 +31,9 @@ jobs:
       - name: Install yt-dlp
         run: python -m pip install --upgrade -r scripts/requirements.txt
 
-      - name: Sync playlist.json from SoundCloud + Last.fm
+      - name: Sync playlist.json from SoundCloud
         env:
           SC_PLAYLIST_URLS: ${{ secrets.SC_PLAYLIST_URLS }}
-          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
         run: python scripts/sync.py
 
       - name: Commit and push updated catalog

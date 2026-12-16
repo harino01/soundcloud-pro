@@ -77,7 +77,7 @@ node -e "console.log(require('crypto').createHash('sha256').update('1234').diges
 - **Рекомендации без API-ключей:** для каждого плейлиста берутся последние 2–3 трека, похожие треки ищутся напрямую на SoundCloud через yt-dlp (`scsearch3:<artist> <tag>`, `<artist> remix`) и добавляются в массив **`recommendations`** с пометкой `source: "soundcloud-search"` и `basedOn: {playlistId, playlistTitle, trackId, trackTitle, artist}` — без дублей, сам исходный трек и уже существующие в `tracks` отфильтровываются.
 - **Устойчивость:** ошибка по отдельному треку/плейлисту/запросу логируется и пропускается; скрипт всегда завершается с кодом 0 и сохраняет файл. В конце workflow сам коммитит и пушит обновлённый `playlist.json` в `main` (`[skip ci]` — без зацикливания).
 
-Настройка секретов: GitHub → Settings → Secrets and variables → Actions → New repository secret: `SC_PLAYLIST_URLS` (других ключей не требуется).
+Настройка секретов: GitHub → Settings → Secrets and variables → Actions → New repository secret: `SC_PLAYLIST_URLS` (опционально).\n\nЕсли не хотите настраивать секреты, просто вставьте ссылки в переменную `DEFAULT_PLAYLIST_URLS` прямо в `scripts/sync.py` (в файле уже есть закомментированный пример). Скрипт использует либо `SC_PLAYLIST_URLS` из окружения, либо `DEFAULT_PLAYLIST_URLS` из кода.
 
 Локальный запуск (для проверки): нужен yt-dlp (`pip install -r scripts/requirements.txt` или автономный `yt-dlp.exe` — скрипт умеет оба варианта):
 

@@ -35,6 +35,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLAYLIST_PATH = Path(os.environ.get("PLAYLIST_JSON") or (ROOT / "public" / "playlist.json"))
 
+# Ссылки на публичные плейлисты SoundCloud можно прописать прямо здесь,
+# а не Secrets GitHub. Пример:
+# DEFAULT_PLAYLIST_URLS = [
+#     "https://soundcloud.com/daft-punk/sets/get-lucky-original-version",
+# ]
+DEFAULT_PLAYLIST_URLS: list[str] = []
+
 
 def log(msg: str) -> None:
     print(msg, flush=True)
@@ -58,7 +65,7 @@ class YtDlp:
                     "skip_download": True,
                     "extract_flat": False,
                     "retries": 3,
-                    "socket_timeout": 30,
+                    "socket_timeout": 120,
                 }
             )
             log("[sync] backend: yt_dlp (библиотека)")
@@ -378,11 +385,14 @@ def enrich_recommendations(data: dict, yt: YtDlp, processed: list) -> None:
 # ---------------- main ----------------
 
 def main() -> int:
-    urls = parse_urls(os.environ.get("SC_PLAYLIST_URLS", ""))
+    env_urls = os.environ.get("SC_PLAYLIST_URLS", "")
+    urls = parse_urls(env_urls) if env_urls else list(DEFAULT_PLAYLIST_URLS)
     yt = YtDlp()
     data = load_data()
-    log(f"[sync] каталог: {len(data['playlists'])} плейлистов, {len(data['tracks'])} треков, "
-        f"{len(data['recommendations'])} рекомендаций; URL к обработке: {len(urls)}")
+    log(f"[sync] SC_PLAYLIST_URLS env var: {env_urls or '(не задан)'}")
+    log(f"[sync] URL к обработке: {len(urls)} — {urls}")
+    log(f"[sync] каталог до обновления: {len(data['playlists'])} плейлистов, "
+        f"{len(data['tracks'])} треков, {len(data['recommendations'])} рекомендаций")
 
     processed: list = []
     for url in urls:

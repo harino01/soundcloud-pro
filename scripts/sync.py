@@ -1,27 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Автообновление каталога public/playlist.json из SoundCloud (+ бесплатные рекомендации).
-
-Источник правды запуска:
-  - SC_PLAYLIST_URLS  — ссылки на публичные плейлисты SoundCloud (через запятую или с новой строки)
-  - PLAYLIST_JSON     — путь к файлу каталога (по умолчанию public/playlist.json)
-Внешних API-ключей не требуется: рекомендации строятся бесплатным поиском SoundCloud через yt-dlp.
-
-Логика слияния (без дублирования треков):
-  - Трек идентифицируется по id вида "sc-<soundcloudId>".
-  - Если трек уже есть в tracks[] — добавляем только ID плейлиста в playlistIds,
-    остальные поля не затираем.
-  - Рекомендации (бесплатно, без API-ключей) лежат в отдельном массиве recommendations[]
-    с пометкой source="soundcloud-search" и basedOn={playlistId, playlistTitle, trackId, trackTitle, artist}.
-
-Устойчивость: любая ошибка по отдельному треку/плейлисту/поиску рекомендации логируется и пропускается,
-скрипт продолжает работу и всё равно сохраняет файл.
-
-Примечание про SoundCloud в 2026: yt-dlp отдаёт только HLS-поток (aac, .m3u8, подписанный URL
-с коротким сроком жизни). Такой audioUrl играет в iOS Safari, но не скачивается файлом и не играет
-в <audio> на десктопном Chrome; ежедневная синхронизация обновляет протухшие ссылки, а webpage_url
-сохраняется в поле sourceUrl. Если у трека есть прогрессивный mp3/m4a — выбирается он.
-"""
+"""Автообновление каталога public/playlist.json из SoundCloud (+ рекомендации Last.fm)."""
 
 import json
 import os
@@ -30,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,7 +20,23 @@ PLAYLIST_PATH = Path(os.environ.get("PLAYLIST_JSON") or (ROOT / "public" / "play
 # DEFAULT_PLAYLIST_URLS = [
 #     "https://soundcloud.com/daft-punk/sets/get-lucky-original-version",
 # ]
-DEFAULT_PLAYLIST_URLS: list[str] = []
+DEFAULT_PLAYLIST_URLS: list[str] = [
+    "https://soundcloud.com/kvadrober514882/sets/musorka-pod-fon",
+    "https://soundcloud.com/kvadrober514882/sets/dfghgf",
+    "https://soundcloud.com/kvadrober514882/sets/gslkjfg",
+    "https://soundcloud.com/kvadrober514882/sets/untitled-playlist",
+]
+
+def slugify(text: str) -> str:
+    text = (text or "").strip().lower()
+    text = re.sub(r"[^\w\- ]+", " ", text, flags=re.UNICODE)
+    text = re.sub(r"[\s\-]+", "-", text).strip("-")
+    return text[:60] or "item"
+
+
+def parse_urls(raw: str) -> list:
+    """Ссылки разделены запятой, точкой с запятой или любым пробельным символом (включая \n)."""
+    return [u for u in re.split(r"[\s,;]+", (raw or "").strip()) if u]
 
 
 def log(msg: str) -> None:
@@ -48,10 +44,8 @@ def log(msg: str) -> None:
 
 
 # ---------------- yt-dlp backend (библиотека или CLI) ----------------
-
 class YtDlp:
     """Тонкая обёртка: сначала пробуем pip-пакет yt_dlp, иначе — исполняемый файл yt-dlp/yt-dlp.exe."""
-
     def __init__(self) -> None:
         self._ydl = None
         self._exe = None
@@ -128,20 +122,6 @@ def ensure_full(yt: YtDlp, entry: dict) -> dict:
     return entry
 
 
-# ---------------- helpers ----------------
-
-def slugify(text: str) -> str:
-    text = (text or "").strip().lower()
-    text = re.sub(r"[^\w\- ]+", " ", text, flags=re.UNICODE)
-    text = re.sub(r"[\s\-]+", "-", text).strip("-")
-    return text[:60] or "item"
-
-
-def parse_urls(raw: str) -> list:
-    """Ссылки разделены запятой, точкой с запятой или любым пробельным символом (включая \n)."""
-    return [u for u in re.split(r"[\s,;]+", (raw or "").strip()) if u]
-
-
 def normalize_tags(entry: dict) -> list:
     tags: list = []
     raw = entry.get("tags") or []
@@ -213,7 +193,6 @@ def build_track(entry: dict, playlist_id: str):
 
 
 # ---------------- catalog merge ----------------
-
 def load_data() -> dict:
     data = {"playlists": [], "tracks": [], "recommendations": []}
     if PLAYLIST_PATH.is_file():
@@ -271,10 +250,8 @@ def merge_track(data: dict, entry: dict, playlist_id: str):
 
 
 # ---------------- Рекомендации без внешних API (SoundCloud search) ----------------
-
 def normalize_key(value) -> str:
-    """Нормализует строку для сравнения дублей: lower-case, только буквы/цифры, один пробел."""
-    text = str(value or "").lower()
+    text = (value or "").lower()
     text = re.sub(r"[\W_]+", " ", text, flags=re.UNICODE)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -284,18 +261,15 @@ def track_key(artist, title) -> str:
 
 
 def seed_queries(seed: dict) -> list:
-    """Бесплатные поисковые запросы похожих треков по сиду: <artist> <tag> и <artist> remix."""
     artist = str(seed.get("artist") or "").strip()
     if not artist:
         return []
     tags = [str(t).strip() for t in (seed.get("tags") or []) if str(t).strip()]
     queries: list = []
-
     def add(query: str) -> None:
         q = re.sub(r"\s+", " ", query).strip()
         if q and q not in queries:
             queries.append(q)
-
     for tag in tags[:2]:
         add(f"{artist} {tag}")
     add(f"{artist} remix")
@@ -303,7 +277,6 @@ def seed_queries(seed: dict) -> list:
 
 
 def search_soundcloud_entries(yt: YtDlp, query: str, max_entries: int = 5) -> list:
-    """Ищет до max_entries треков на SoundCloud через yt-dlp (scsearch3:) и доизвлекает полные метаданные."""
     info = yt.extract(f"scsearch3:{query}")
     out: list = []
     for entry in entries_of(info):
@@ -319,8 +292,7 @@ def enrich_recommendations(data: dict, yt: YtDlp, processed: list) -> None:
     """Для каждого плейлиста: последние 2–3 трека -> scsearch3:<artist> <tag>/remix -> recommendations[].
 
     Фильтрует сам исходный трек, дубликаты и треки, уже присутствующие в tracks[] или recommendations[].
-    Формат записи совместим с CatalogTrack фронтенда + source/basedOn.
-    """
+    Формат записи совместим с CatalogTrack фронтенда + source/basedOn."""
     rec_ids = {r.get("id") for r in data["recommendations"]}
     catalog_ids = {t.get("id") for t in data["tracks"]}
     blocked_keys = {
@@ -340,7 +312,7 @@ def enrich_recommendations(data: dict, yt: YtDlp, processed: list) -> None:
             seed_key = track_key(seed.get("artist"), seed.get("title"))
             added_for_seed = 0
             for query in seed_queries(seed):
-                if added_for_seed >= 2 or playlist_added >= 6:  # не больше 2 рекомендаций с одного сида
+                if added_for_seed >= 2 or playlist_added >= 6:
                     break
                 try:
                     entries = search_soundcloud_entries(yt, query, max_entries=5)
@@ -383,7 +355,6 @@ def enrich_recommendations(data: dict, yt: YtDlp, processed: list) -> None:
 
 
 # ---------------- main ----------------
-
 def main() -> int:
     env_urls = os.environ.get("SC_PLAYLIST_URLS", "")
     urls = parse_urls(env_urls) if env_urls else list(DEFAULT_PLAYLIST_URLS)
